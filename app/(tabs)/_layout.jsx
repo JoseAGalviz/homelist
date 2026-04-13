@@ -1,21 +1,12 @@
 import { Tabs } from 'expo-router';
 import { View, StyleSheet, Platform } from 'react-native';
-import { ShoppingCart, History, Settings, Book, Store } from 'lucide-react-native';
+import { ShoppingCart, History, BookOpen, Store, Settings } from 'lucide-react-native';
 import { C, Shadow } from '../../src/constants/theme';
 
-function TabIcon({ Icon, focused }) {
+function TabIcon({ Icon, color, focused }) {
   return (
-    <View
-      style={[
-        styles.iconWrap,
-        focused && { backgroundColor: C.accentMuted },
-      ]}
-    >
-      <Icon
-        size={22}
-        color={focused ? C.accent : C.text3}
-        strokeWidth={focused ? 2.2 : 1.8}
-      />
+    <View style={[styles.iconWrap, focused && styles.iconWrapFocused]}>
+      <Icon size={20} color={color} strokeWidth={focused ? 2.2 : 1.8} />
     </View>
   );
 }
@@ -26,28 +17,47 @@ export default function TabsLayout() {
       screenOptions={{
         headerShown: false,
         tabBarStyle: styles.tabBar,
-        tabBarShowLabel: false,
+        tabBarShowLabel: true,
+        tabBarActiveTintColor: C.accent,
+        tabBarInactiveTintColor: C.text3,
+        tabBarLabelStyle: styles.tabLabel,
+        tabBarItemStyle: styles.tabItem,
       }}
     >
       <Tabs.Screen
         name="index"
-        options={{ tabBarIcon: ({ focused }) => <TabIcon Icon={ShoppingCart} focused={focused} /> }}
+        options={{
+          tabBarLabel: 'Lista',
+          tabBarIcon: ({ color, focused }) => <TabIcon Icon={ShoppingCart} color={color} focused={focused} />,
+        }}
       />
       <Tabs.Screen
         name="history"
-        options={{ tabBarIcon: ({ focused }) => <TabIcon Icon={History} focused={focused} /> }}
+        options={{
+          tabBarLabel: 'Historial',
+          tabBarIcon: ({ color, focused }) => <TabIcon Icon={History} color={color} focused={focused} />,
+        }}
       />
       <Tabs.Screen
         name="catalog"
-        options={{ tabBarIcon: ({ focused }) => <TabIcon Icon={Book} focused={focused} /> }}
+        options={{
+          tabBarLabel: 'Catálogo',
+          tabBarIcon: ({ color, focused }) => <TabIcon Icon={BookOpen} color={color} focused={focused} />,
+        }}
       />
       <Tabs.Screen
         name="stores"
-        options={{ tabBarIcon: ({ focused }) => <TabIcon Icon={Store} focused={focused} /> }}
+        options={{
+          tabBarLabel: 'Tiendas',
+          tabBarIcon: ({ color, focused }) => <TabIcon Icon={Store} color={color} focused={focused} />,
+        }}
       />
       <Tabs.Screen
         name="settings"
-        options={{ tabBarIcon: ({ focused }) => <TabIcon Icon={Settings} focused={focused} /> }}
+        options={{
+          tabBarLabel: 'Ajustes',
+          tabBarIcon: ({ color, focused }) => <TabIcon Icon={Settings} color={color} focused={focused} />,
+        }}
       />
     </Tabs>
   );
@@ -56,10 +66,10 @@ export default function TabsLayout() {
 const styles = StyleSheet.create({
   tabBar: {
     position: 'absolute',
-    bottom: Platform.OS === 'ios' ? 24 : 16,
-    left: 20,
-    right: 20,
-    height: 64,
+    bottom: Platform.OS === 'ios' ? 20 : 12,
+    left: 12,
+    right: 12,
+    height: 66,
     borderRadius: 22,
     backgroundColor: C.surface,
     borderTopWidth: 0,
@@ -67,11 +77,25 @@ const styles = StyleSheet.create({
     borderColor: C.border,
     ...Shadow.lg,
   },
+  tabItem: {
+    paddingVertical: 0,
+    paddingTop: 8,
+    paddingBottom: 6,
+    gap: 2,
+  },
   iconWrap: {
-    width: 46,
-    height: 46,
-    borderRadius: 14,
+    width: 38,
+    height: 30,
+    borderRadius: 9,
     justifyContent: 'center',
     alignItems: 'center',
+  },
+  iconWrapFocused: {
+    backgroundColor: C.accentMuted,
+  },
+  tabLabel: {
+    fontSize: 10,
+    fontWeight: '500',
+    marginTop: -2,
   },
 });

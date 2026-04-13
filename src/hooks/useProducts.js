@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
 import {
   getProductsWithCategory,
   createProduct,
@@ -27,7 +27,7 @@ export function useProducts() {
   useEffect(() => { load(); }, [load]);
 
   // Agrupa por categoría para secciones
-  const productsByCategory = useCallback(() => {
+  const productsByCategory = useMemo(() => {
     const map = {};
     for (const p of products) {
       const key = p.category_name ?? 'Sin categoría';

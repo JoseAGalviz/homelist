@@ -35,7 +35,7 @@
         "expo-sqlite",
         {
           "enableFTS": true,
-          "useSQLCipher": false
+          "useSQLCipher": true
         }
       ]
     ],

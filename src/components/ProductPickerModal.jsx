@@ -2,7 +2,7 @@ import React, { useState, useMemo, useCallback, useEffect } from 'react';
 import {
   Modal, View, Text, TextInput, TouchableOpacity,
   SectionList, StyleSheet, SafeAreaView, ScrollView,
-  KeyboardAvoidingView, Platform, ActivityIndicator,
+  KeyboardAvoidingView, Platform, ActivityIndicator, Alert,
 } from 'react-native';
 import { X, Search, Plus, Check, ArrowLeft } from 'lucide-react-native';
 import { C } from '../constants/theme';
@@ -264,9 +264,13 @@ export default function ProductPickerModal({
   }, [onClose]);
 
   const handleSaveNew = useCallback(async (name, categoryId, unit) => {
-    await onCreateAndAdd(name, categoryId, unit);
-    setView('picker');
-    setCreateName('');
+    try {
+      await onCreateAndAdd(name, categoryId, unit);
+      setView('picker');
+      setCreateName('');
+    } catch (e) {
+      Alert.alert('Error', 'No se pudo crear el artículo. Intenta de nuevo.');
+    }
   }, [onCreateAndAdd]);
 
   return (

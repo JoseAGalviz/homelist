@@ -1,7 +1,8 @@
 import { useState, useCallback, useEffect, useMemo } from 'react';
+import { useFocusEffect } from 'expo-router';
 import { View, Text, ScrollView, TouchableOpacity, RefreshControl, StyleSheet, Alert } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Plus, CheckCircle, List } from 'lucide-react-native';
+import { Plus, CheckCircle, List, ShoppingBag } from 'lucide-react-native';
 import { useShoppingLists } from '../../src/hooks/useShoppingLists';
 import { useProducts } from '../../src/hooks/useProducts';
 import { useCategories } from '../../src/hooks/useCategories';
@@ -9,23 +10,28 @@ import { useStores } from '../../src/hooks/useStores';
 import ListItemCard from '../../src/components/ListItemCard';
 import CategorySection from '../../src/components/CategorySection';
 import EditItemModal from '../../src/components/EditItemModal';
+import PurchaseModal from '../../src/components/PurchaseModal';
 import ProductPickerModal from '../../src/components/ProductPickerModal';
+import StoreAssignmentModal from '../../src/components/StoreAssignmentModal';
 import { C } from '../../src/constants/theme';
 import { getLastPricesMap } from '../../src/db/database';
 
 export default function ActiveListScreen() {
   const {
     activeList, items, refreshing, refresh,
-    itemsByCategory, toggleChecked, removeItem, finishList, updateItemInfo, addItem,
+    itemsByCategory, toggleChecked, checkItem, removeItem, finishList, updateItemInfo, addItem,
+    assignStoreToItems,
   } = useShoppingLists();
 
   const { productsByCategory, addProduct, refresh: refreshProducts } = useProducts();
   const { categories } = useCategories();
   const { stores, refresh: refreshStores } = useStores();
 
-  const [editingItem, setEditingItem]   = useState(null);
-  const [pickerVisible, setPickerVisible] = useState(false);
-  const [lastPrices, setLastPrices]     = useState({});
+  const [editingItem, setEditingItem]         = useState(null);
+  const [purchasingItem, setPurchasingItem]   = useState(null);
+  const [pickerVisible, setPickerVisible]     = useState(false);
+  const [lastPrices, setLastPrices]           = useState({});
+  const [storeAssignVisible, setStoreAssignVisible] = useState(false);
 
   const loadLastPrices = useCallback(async () => {
     try {
@@ -37,33 +43,80 @@ export default function ActiveListScreen() {
   }, []);
 
   useEffect(() => { loadLastPrices(); }, [loadLastPrices]);
-  useEffect(() => { if (activeList) loadLastPrices(); }, [activeList?.id]);
+  useEffect(() => { if (activeList) loadLastPrices(); }, [activeList?.id, loadLastPrices]);
 
-  // Set de product_ids ya en la lista activa
+  // Recargar productos y categorías cada vez que el usuario vuelve a esta pantalla
+  useFocusEffect(
+    useCallback(() => {
+      refreshProducts();
+    }, [refreshProducts])
+  );
+
   const addedProductIds = useMemo(() => new Set(items.map(i => i.product_id)), [items]);
+
+  // Resumen: ítems comprados vs total
+  const checkedCount = useMemo(() => items.filter(i => i.checked).length, [items]);
 
   const handleFinishList = () => {
     if (items.length === 0) {
-      Alert.alert('Lista vacía', 'Agrega artículos a la lista antes de completarla.');
+      Alert.alert('Lista vacía', 'Agrega artículos antes de finalizar.');
       return;
     }
+    const checkedItems = items.filter(i => i.checked);
+    if (checkedItems.length === 0) {
+      Alert.alert('Sin artículos comprados', 'Marca al menos un artículo como comprado antes de finalizar.');
+      return;
+    }
+    // Artículos comprados que aún no tienen tienda
+    const withoutStore = checkedItems.filter(i => !i.store_id);
+    if (withoutStore.length > 0) {
+      // Abrir modal de asignación de tiendas
+      setStoreAssignVisible(true);
+      return;
+    }
+    // Todos tienen tienda → confirmar y finalizar
     Alert.alert(
-      'Completar lista',
-      '¿Estás seguro de que deseas marcar esta lista como completada?',
+      'Finalizar compra',
+      checkedCount < items.length
+        ? `Solo marcaste ${checkedCount} de ${items.length} artículos. ¿Finalizar igual?`
+        : '¿Marcar esta compra como finalizada?',
       [
         { text: 'Cancelar', style: 'cancel' },
         {
-          text: 'Completar',
+          text: 'Finalizar',
           style: 'default',
           onPress: async () => {
             await finishList();
             loadLastPrices();
-            Alert.alert('¡Éxito!', 'Lista completada y guardada en el historial.');
+            Alert.alert('¡Listo!', 'Compra guardada en el historial.');
           },
         },
       ]
     );
   };
+
+  // Al tildar: abre PurchaseModal para registrar precio + tienda
+  const handleCheck = useCallback((item) => {
+    setPurchasingItem(item);
+  }, []);
+
+  // Al destildar: simplemente quita el check
+  const handleUncheck = useCallback((id) => {
+    toggleChecked(id, true); // currently checked → will set to false
+  }, [toggleChecked]);
+
+  // Guardar precio + tienda y marcar como comprado
+  const handlePurchaseSave = useCallback(async (id, price, currency, storeId) => {
+    await checkItem(id, price, currency, storeId);
+    setPurchasingItem(null);
+    loadLastPrices();
+  }, [checkItem, loadLastPrices]);
+
+  // Marcar como comprado sin precio
+  const handlePurchaseSkip = useCallback(async (id) => {
+    await toggleChecked(id, false); // false = currently unchecked → will check
+    setPurchasingItem(null);
+  }, [toggleChecked]);
 
   const handleSaveEdit = useCallback(async (id, quantity, price, currency, storeId) => {
     await updateItemInfo(id, quantity, price, currency, storeId);
@@ -80,47 +133,77 @@ export default function ActiveListScreen() {
     await addItem(newId, 1);
   }, [addProduct, refreshProducts, addItem]);
 
-  const sections = itemsByCategory();
-  const catalogSections = productsByCategory();
+  // Asignar tienda a ítems desde el modal de asignación
+  const handleAssignStore = useCallback(async (itemIds, storeId) => {
+    await assignStoreToItems(itemIds, storeId);
+  }, [assignStoreToItems]);
+
+  // Finalizar lista desde el modal de asignación (cuando todos ya tienen tienda)
+  const handleFinishFromModal = useCallback(async () => {
+    setStoreAssignVisible(false);
+    await finishList();
+    loadLastPrices();
+    Alert.alert('¡Listo!', 'Compra guardada en el historial.');
+  }, [finishList, loadLastPrices]);
+
+  const sections = itemsByCategory;
+  const catalogSections = productsByCategory;
 
   return (
-    <SafeAreaView className="flex-1 bg-dark-bg" edges={['top']}>
+    <SafeAreaView style={{ flex: 1, backgroundColor: C.bg }} edges={['top']}>
       <ScrollView
-        contentContainerStyle={{ paddingTop: 16, paddingBottom: 120 }}
+        contentContainerStyle={{ paddingBottom: 130 }}
         showsVerticalScrollIndicator={false}
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
-            onRefresh={async () => {
-              await refreshStores();
-              await refresh();
-            }}
+            onRefresh={async () => { await refreshStores(); await refresh(); }}
             tintColor={C.accent}
           />
         }
       >
-        <View className="px-4 mb-5">
-          <Text className="text-label-tertiary text-sm mb-0.5">Lista Activa</Text>
-          <Text className="text-white font-bold" style={{ fontSize: 30 }}>
-            {activeList ? activeList.name : 'Mi Lista Actual'}
-          </Text>
+        {/* Header */}
+        <View style={styles.header}>
+          <View>
+            <Text style={styles.headerSub}>Lista activa</Text>
+            <Text style={styles.headerTitle}>
+              {activeList ? activeList.name : 'Mi Lista'}
+            </Text>
+          </View>
+          {items.length > 0 && (
+            <View style={styles.progressChip}>
+              <Text style={styles.progressText}>
+                {checkedCount}/{items.length}
+              </Text>
+            </View>
+          )}
         </View>
 
-        {items.length === 0 ? (
-          <View className="items-center mt-10 px-8">
+        {/* Barra de progreso */}
+        {items.length > 0 && (
+          <View style={styles.progressBar}>
             <View
-              className="w-20 h-20 rounded-3xl justify-center items-center mb-4"
-              style={{ backgroundColor: C.accentMuted }}
-            >
-              <List size={36} color={C.accent} />
+              style={[
+                styles.progressFill,
+                { width: `${(checkedCount / items.length) * 100}%` },
+              ]}
+            />
+          </View>
+        )}
+
+        {/* Contenido */}
+        {items.length === 0 ? (
+          <View style={styles.emptyState}>
+            <View style={styles.emptyIcon}>
+              <ShoppingBag size={38} color={C.accent} />
             </View>
-            <Text className="text-white text-xl font-bold mb-2">Tu lista está vacía</Text>
-            <Text className="text-label-tertiary text-center text-[15px] leading-6 mb-6">
-              Presiona el botón + para agregar artículos.
+            <Text style={styles.emptyTitle}>Tu lista está vacía</Text>
+            <Text style={styles.emptySubtitle}>
+              Toca el botón + para agregar artículos
             </Text>
           </View>
         ) : (
-          <View className="px-4">
+          <View style={{ paddingHorizontal: 16 }}>
             {sections.map(section => (
               <CategorySection key={section.title} title={section.title} icon={section.icon}>
                 {section.data.map(item => (
@@ -128,7 +211,8 @@ export default function ActiveListScreen() {
                     key={item.id}
                     item={item}
                     lastPrice={lastPrices[item.product_id] ?? null}
-                    onToggle={toggleChecked}
+                    onCheck={handleCheck}
+                    onUncheck={handleUncheck}
                     onRemove={removeItem}
                     onEdit={setEditingItem}
                   />
@@ -138,18 +222,18 @@ export default function ActiveListScreen() {
 
             <TouchableOpacity style={styles.finishBtn} onPress={handleFinishList}>
               <CheckCircle size={20} color="#fff" />
-              <Text className="text-white font-semibold text-base">Completar Compra</Text>
+              <Text style={styles.finishBtnText}>Finalizar compra</Text>
             </TouchableOpacity>
           </View>
         )}
       </ScrollView>
 
-      {/* FAB: abre el selector de artículos */}
+      {/* FAB */}
       <TouchableOpacity style={styles.fab} onPress={() => setPickerVisible(true)}>
-        <Plus size={24} color="#fff" />
+        <Plus size={26} color="#fff" />
       </TouchableOpacity>
 
-      {/* Modal para seleccionar artículos del catálogo */}
+      {/* Modales */}
       <ProductPickerModal
         visible={pickerVisible}
         sections={catalogSections}
@@ -160,7 +244,16 @@ export default function ActiveListScreen() {
         onClose={() => setPickerVisible(false)}
       />
 
-      {/* Modal para editar un ítem (cantidad, precio, moneda) */}
+      <PurchaseModal
+        visible={!!purchasingItem}
+        item={purchasingItem}
+        lastPrice={purchasingItem ? (lastPrices[purchasingItem.product_id] ?? null) : null}
+        stores={stores}
+        onSave={handlePurchaseSave}
+        onSkip={handlePurchaseSkip}
+        onClose={() => setPurchasingItem(null)}
+      />
+
       <EditItemModal
         visible={!!editingItem}
         item={editingItem}
@@ -169,35 +262,130 @@ export default function ActiveListScreen() {
         onClose={() => setEditingItem(null)}
         onSave={handleSaveEdit}
       />
+
+      <StoreAssignmentModal
+        visible={storeAssignVisible}
+        items={items.filter(i => i.checked && !i.store_id)}
+        stores={stores}
+        onAssign={handleAssignStore}
+        onFinish={handleFinishFromModal}
+        onClose={() => setStoreAssignVisible(false)}
+      />
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  fab: {
-    position: 'absolute',
-    bottom: 88,
-    right: 16,
-    width: 56,
-    height: 56,
-    backgroundColor: C.accent,
-    borderRadius: 28,
+  header: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'flex-end',
+    paddingHorizontal: 20,
+    paddingTop: 16,
+    paddingBottom: 12,
+  },
+  headerSub: {
+    color: C.text3,
+    fontSize: 12,
+    fontWeight: '600',
+    textTransform: 'uppercase',
+    letterSpacing: 0.5,
+    marginBottom: 2,
+  },
+  headerTitle: {
+    color: '#fff',
+    fontSize: 34,
+    fontWeight: '800',
+    letterSpacing: -0.5,
+  },
+  progressChip: {
+    backgroundColor: C.accentMuted,
+    borderRadius: 20,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderWidth: 1,
+    borderColor: C.accentStrong,
+  },
+  progressText: {
+    color: C.accent,
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  progressBar: {
+    height: 3,
+    backgroundColor: C.surface2,
+    marginHorizontal: 20,
+    borderRadius: 2,
+    marginBottom: 16,
+    overflow: 'hidden',
+  },
+  progressFill: {
+    height: '100%',
+    backgroundColor: C.success,
+    borderRadius: 2,
+  },
+  emptyState: {
+    alignItems: 'center',
+    marginTop: 60,
+    paddingHorizontal: 32,
+  },
+  emptyIcon: {
+    width: 80,
+    height: 80,
+    borderRadius: 24,
+    backgroundColor: C.accentMuted,
     justifyContent: 'center',
     alignItems: 'center',
-    shadowColor: C.accent,
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.45,
-    shadowRadius: 14,
-    elevation: 8,
+    marginBottom: 20,
+    borderWidth: 1,
+    borderColor: C.accentStrong,
+  },
+  emptyTitle: {
+    color: '#fff',
+    fontSize: 22,
+    fontWeight: '700',
+    marginBottom: 8,
+  },
+  emptySubtitle: {
+    color: C.text3,
+    fontSize: 15,
+    textAlign: 'center',
+    lineHeight: 22,
   },
   finishBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: C.success,
-    paddingVertical: 14,
-    borderRadius: 16,
-    marginTop: 24,
+    paddingVertical: 15,
+    borderRadius: 18,
+    marginTop: 20,
     gap: 8,
+    shadowColor: C.success,
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.35,
+    shadowRadius: 12,
+    elevation: 6,
+  },
+  finishBtnText: {
+    color: '#fff',
+    fontSize: 16,
+    fontWeight: '700',
+  },
+  fab: {
+    position: 'absolute',
+    bottom: 96,
+    right: 20,
+    width: 58,
+    height: 58,
+    backgroundColor: C.accent,
+    borderRadius: 29,
+    justifyContent: 'center',
+    alignItems: 'center',
+    shadowColor: C.accent,
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.5,
+    shadowRadius: 16,
+    elevation: 10,
   },
 });

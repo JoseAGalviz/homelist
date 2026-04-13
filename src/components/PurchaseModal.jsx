@@ -1,216 +1,170 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   Modal, View, Text, TextInput, TouchableOpacity,
-  ScrollView, KeyboardAvoidingView, Platform,
-  ActivityIndicator, StyleSheet,
+  KeyboardAvoidingView, Platform, StyleSheet, ScrollView,
 } from 'react-native';
-import { X, Store, Plus } from 'lucide-react-native';
-import { C, Shadow } from '../constants/theme';
-import { SUPPORTED_CURRENCIES } from '../services/currencyService';
+import { X, ShoppingBag, Tag, MapPin } from 'lucide-react-native';
+import { C } from '../constants/theme';
+import { SUPPORTED_CURRENCIES, formatCurrency } from '../services/currencyService';
 
-// ─── Selector de moneda ───────────────────────────────────────────────────────
-function CurrencySelector({ value, onChange }) {
-  return (
-    <View className="flex-row bg-dark-surface2 rounded-2xl p-1 gap-1">
-      {SUPPORTED_CURRENCIES.map(c => (
-        <TouchableOpacity
-          key={c}
-          className="flex-1 py-2 rounded-xl items-center"
-          style={c === value ? { backgroundColor: C.accent } : undefined}
-          onPress={() => onChange(c)}
-        >
-          <Text
-            className="text-sm font-semibold"
-            style={{ color: c === value ? '#fff' : C.text2 }}
-          >
-            {c}
-          </Text>
-        </TouchableOpacity>
-      ))}
-    </View>
-  );
-}
-
-// ─── Selector de tienda ───────────────────────────────────────────────────────
-function StoreSelector({ stores, value, onChange, onNewStore }) {
-  const [showNew, setShowNew] = useState(false);
-  const [newName, setNewName] = useState('');
-
-  const handleAdd = () => {
-    const t = newName.trim();
-    if (!t) return;
-    onNewStore(t);
-    setNewName('');
-    setShowNew(false);
-  };
-
-  return (
-    <View>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-        <View className="flex-row gap-2 pb-1">
-          {stores.map(s => (
-            <TouchableOpacity
-              key={s.id}
-              className="flex-row items-center gap-1.5 px-3 py-2 rounded-full border"
-              style={{
-                backgroundColor: value === s.id ? C.accent : C.surface2,
-                borderColor:     value === s.id ? C.accent : C.border,
-              }}
-              onPress={() => onChange(s.id)}
-            >
-              <Store size={11} color={value === s.id ? '#fff' : C.text2} />
-              <Text
-                className="text-xs font-medium"
-                style={{ color: value === s.id ? '#fff' : C.text2 }}
-              >
-                {s.name}
-              </Text>
-            </TouchableOpacity>
-          ))}
-          <TouchableOpacity
-            className="flex-row items-center gap-1.5 px-3 py-2 rounded-full border"
-            style={{ backgroundColor: C.accentMuted, borderColor: C.accentStrong }}
-            onPress={() => setShowNew(v => !v)}
-          >
-            <Plus size={11} color={C.accent} />
-            <Text className="text-xs font-semibold" style={{ color: C.accent }}>Nueva</Text>
-          </TouchableOpacity>
-        </View>
-      </ScrollView>
-
-      {showNew && (
-        <View className="flex-row gap-2 mt-2">
-          <TextInput
-            style={[styles.input, { flex: 1 }]}
-            placeholder="Nombre de la tienda"
-            placeholderTextColor={C.text3}
-            value={newName}
-            onChangeText={setNewName}
-            autoFocus
-            returnKeyType="done"
-            onSubmitEditing={handleAdd}
-          />
-          <TouchableOpacity
-            className="px-4 rounded-xl justify-center"
-            style={{ backgroundColor: C.accent }}
-            onPress={handleAdd}
-          >
-            <Text className="text-white text-sm font-semibold">Añadir</Text>
-          </TouchableOpacity>
-        </View>
-      )}
-    </View>
-  );
-}
-
-// ─── Modal principal ──────────────────────────────────────────────────────────
-export default function PurchaseModal({ visible, product, stores, onClose, onSubmit }) {
-  const [price, setPrice]         = useState('');
-  const [quantity, setQuantity]   = useState('1');
-  const [currency, setCurrency]   = useState('USD');
-  const [storeId, setStoreId]     = useState(null);
-  const [storeName, setStoreName] = useState(null);
-  const [submitting, setSubmitting] = useState(false);
+/**
+ * Modal que aparece al tildar un ítem de la lista activa.
+ * Props:
+ *   visible   - boolean
+ *   item      - shopping_list_item (product_name, product_unit, quantity, id)
+ *   lastPrice - { price, currency } | null
+ *   stores    - [{ id, name }]
+ *   onSave    - async (id, price, currency, storeId) => void  (guarda precio y marca comprado)
+ *   onSkip    - async (id) => void  (marca comprado sin precio)
+ *   onClose   - () => void  (cancela sin marcar)
+ */
+export default function PurchaseModal({ visible, item, lastPrice, stores = [], onSave, onSkip, onClose }) {
+  const [price, setPrice]       = useState('');
+  const [currency, setCurrency] = useState('USD');
+  const [storeId, setStoreId]   = useState(null);
+  const [saving, setSaving]     = useState(false);
+  const mounted = useRef(true);
 
   useEffect(() => {
-    if (visible) { setPrice(''); setQuantity('1'); setCurrency('USD'); setStoreId(null); setStoreName(null); }
-  }, [visible]);
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
 
-  const handleSubmit = useCallback(async () => {
-    const p = parseFloat(price.replace(',', '.'));
-    const q = parseFloat(quantity.replace(',', '.'));
-    if (!p || p <= 0 || !q || q <= 0) return;
-    setSubmitting(true);
+  useEffect(() => {
+    if (visible && item) {
+      if (lastPrice) {
+        setPrice(String(lastPrice.price));
+        setCurrency(lastPrice.currency ?? 'USD');
+      } else {
+        setPrice('');
+        setCurrency('USD');
+      }
+      setStoreId(null);
+    }
+  }, [visible, item, lastPrice]);
+
+  const parseDecimal = (str) => {
+    const val = parseFloat(String(str).replace(/\s/g, '').replace(',', '.'));
+    return isFinite(val) ? val : 0;
+  };
+
+  const handleSave = useCallback(async () => {
+    const p = parseDecimal(price);
+    if (mounted.current) setSaving(true);
     try {
-      await onSubmit({ product_id: product.id, store_id: storeId, store_name: storeName, price: p, currency, quantity: q });
-      onClose();
-    } finally { setSubmitting(false); }
-  }, [price, quantity, currency, storeId, storeName, product, onSubmit, onClose]);
+      await onSave(item.id, p, currency, storeId);
+    } finally {
+      if (mounted.current) setSaving(false);
+    }
+  }, [price, currency, storeId, item, onSave]);
 
-  if (!product) return null;
-  const isValid = parseFloat(price) > 0 && parseFloat(quantity) > 0;
+  const handleSkip = useCallback(async () => {
+    if (mounted.current) setSaving(true);
+    try {
+      await onSkip(item.id);
+    } finally {
+      if (mounted.current) setSaving(false);
+    }
+  }, [item, onSkip]);
+
+  if (!item) return null;
 
   return (
     <Modal visible={visible} animationType="slide" transparent presentationStyle="overFullScreen">
-      <View className="flex-1 justify-end" style={{ backgroundColor: C.overlay }}>
+      <View style={styles.overlay}>
         <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
           <View style={styles.sheet}>
-            {/* Handle */}
-            <View className="w-9 h-1 rounded-full self-center mt-2.5 mb-1" style={{ backgroundColor: C.surface3 }} />
+            <View style={styles.handle} />
 
             {/* Header */}
-            <View className="flex-row justify-between items-start px-5 py-4" style={styles.headerBorder}>
-              <View>
-                <Text className="text-label-tertiary text-xs mb-1">Registrar compra</Text>
-                <Text className="text-white text-xl font-semibold" numberOfLines={1}>
-                  {product.name}
-                </Text>
+            <View style={styles.header}>
+              <View style={styles.iconWrap}>
+                <ShoppingBag size={20} color={C.success} />
               </View>
-              <TouchableOpacity
-                className="w-8 h-8 rounded-full justify-center items-center"
-                style={{ backgroundColor: C.surface2 }}
-                onPress={onClose}
-              >
+              <View style={{ flex: 1 }}>
+                <Text style={styles.headerLabel}>Registrar compra</Text>
+                <Text style={styles.headerTitle} numberOfLines={1}>{item.product_name}</Text>
+                <Text style={styles.headerUnit}>{item.quantity} {item.product_unit}</Text>
+              </View>
+              <TouchableOpacity style={styles.closeBtn} onPress={onClose}>
                 <X size={16} color={C.text2} />
               </TouchableOpacity>
             </View>
 
-            <ScrollView contentContainerStyle={{ padding: 20, gap: 4 }} keyboardShouldPersistTaps="handled">
-              {/* Moneda */}
-              <Text style={styles.label}>Moneda</Text>
-              <CurrencySelector value={currency} onChange={setCurrency} />
-
-              {/* Precio + Cantidad */}
-              <View className="flex-row gap-3 mt-2">
-                <View className="flex-1">
-                  <Text style={styles.label}>Precio unitario</Text>
-                  <TextInput
-                    style={styles.input}
-                    placeholder="0.00"
-                    placeholderTextColor={C.text3}
-                    value={price}
-                    onChangeText={setPrice}
-                    keyboardType="decimal-pad"
-                  />
+            <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
+              {/* Último precio de referencia */}
+              {lastPrice && (
+                <View style={styles.refBadge}>
+                  <Tag size={12} color={C.warning} />
+                  <Text style={styles.refText}>
+                    Último precio: {formatCurrency(lastPrice.price, lastPrice.currency)}
+                  </Text>
                 </View>
-                <View style={{ width: 96 }}>
-                  <Text style={styles.label}>Cantidad</Text>
-                  <TextInput
-                    style={styles.input}
-                    placeholder="1"
-                    placeholderTextColor={C.text3}
-                    value={quantity}
-                    onChangeText={setQuantity}
-                    keyboardType="decimal-pad"
-                  />
-                </View>
-              </View>
-
-              {/* Tienda */}
-              <Text style={[styles.label, { marginTop: 12 }]}>Tienda</Text>
-              <StoreSelector
-                stores={stores}
-                value={storeId}
-                onChange={id => { setStoreId(id); setStoreName(null); }}
-                onNewStore={n => { setStoreName(n); setStoreId(null); }}
-              />
-              {storeName && (
-                <Text className="text-xs mt-1" style={{ color: C.accent }}>
-                  Nueva tienda: "{storeName}"
-                </Text>
               )}
 
-              {/* Botón */}
-              <TouchableOpacity
-                style={[styles.submitBtn, !isValid && { opacity: 0.35 }]}
-                onPress={handleSubmit}
-                disabled={!isValid || submitting}
-              >
-                {submitting
-                  ? <ActivityIndicator color="#fff" />
-                  : <Text className="text-white text-[17px] font-semibold">Registrar compra</Text>
-                }
-              </TouchableOpacity>
+              {/* Moneda */}
+              <Text style={styles.label}>Moneda</Text>
+              <View style={styles.currencyRow}>
+                {SUPPORTED_CURRENCIES.map(c => (
+                  <TouchableOpacity
+                    key={c}
+                    style={[styles.currencyBtn, c === currency && styles.currencyBtnActive]}
+                    onPress={() => setCurrency(c)}
+                  >
+                    <Text style={[styles.currencyText, c === currency && styles.currencyTextActive]}>{c}</Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+
+              {/* Precio */}
+              <Text style={styles.label}>Precio pagado</Text>
+              <TextInput
+                style={styles.input}
+                placeholder="0.00"
+                placeholderTextColor={C.text3}
+                value={price}
+                onChangeText={setPrice}
+                keyboardType="decimal-pad"
+              />
+              <Text style={styles.inputHint}>Opcional — usa "Sin precio" para omitirlo</Text>
+
+              {/* Tienda */}
+              {stores.length > 0 && (
+                <>
+                  <View style={styles.labelRow}>
+                    <MapPin size={12} color={C.text3} />
+                    <Text style={[styles.label, { marginTop: 0, marginBottom: 0 }]}>Tienda</Text>
+                  </View>
+                  <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+                    <View style={{ flexDirection: 'row', gap: 8, paddingBottom: 4 }}>
+                      {stores.map(store => {
+                        const sel = storeId === store.id;
+                        return (
+                          <TouchableOpacity
+                            key={store.id}
+                            style={[styles.storeChip, sel && styles.storeChipActive]}
+                            onPress={() => setStoreId(sel ? null : store.id)}
+                          >
+                            <Text style={[styles.storeChipText, sel && styles.storeChipTextActive]}>
+                              {store.name}
+                            </Text>
+                          </TouchableOpacity>
+                        );
+                      })}
+                    </View>
+                  </ScrollView>
+                </>
+              )}
+
+              {/* Acciones */}
+              <View style={styles.btnRow}>
+                <TouchableOpacity style={styles.skipBtn} onPress={handleSkip} disabled={saving}>
+                  <Text style={styles.skipBtnText}>Sin precio</Text>
+                </TouchableOpacity>
+                <TouchableOpacity style={styles.saveBtn} onPress={handleSave} disabled={saving}>
+                  <Text style={styles.saveBtnText}>{saving ? 'Guardando…' : 'Guardar'}</Text>
+                </TouchableOpacity>
+              </View>
             </ScrollView>
           </View>
         </KeyboardAvoidingView>
@@ -220,46 +174,201 @@ export default function PurchaseModal({ visible, product, stores, onClose, onSub
 }
 
 const styles = StyleSheet.create({
+  overlay: {
+    flex: 1,
+    justifyContent: 'flex-end',
+    backgroundColor: C.overlay,
+  },
   sheet: {
     backgroundColor: C.surface,
     borderTopLeftRadius: 28,
     borderTopRightRadius: 28,
     paddingBottom: 40,
-    maxHeight: '92%',
   },
-  headerBorder: {
+  handle: {
+    width: 36,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: C.surface3,
+    alignSelf: 'center',
+    marginTop: 10,
+    marginBottom: 4,
+  },
+  header: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    paddingHorizontal: 20,
+    paddingVertical: 16,
     borderBottomWidth: 1,
     borderBottomColor: C.border,
+    gap: 12,
+  },
+  iconWrap: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    backgroundColor: C.successMuted,
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginTop: 2,
+  },
+  headerLabel: {
+    color: C.success,
+    fontSize: 11,
+    fontWeight: '700',
+    textTransform: 'uppercase',
+    letterSpacing: 0.8,
+    marginBottom: 2,
+  },
+  headerTitle: {
+    color: '#fff',
+    fontSize: 20,
+    fontWeight: '700',
+  },
+  headerUnit: {
+    color: C.text3,
+    fontSize: 13,
+    marginTop: 2,
+  },
+  closeBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: C.surface2,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  body: {
+    padding: 20,
+    gap: 4,
+  },
+  refBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: C.warningMuted,
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    marginBottom: 4,
+  },
+  refText: {
+    color: C.warning,
+    fontSize: 13,
+    fontWeight: '600',
   },
   label: {
     color: C.text3,
     fontSize: 11,
-    fontWeight: '600',
+    fontWeight: '700',
     textTransform: 'uppercase',
     letterSpacing: 0.6,
-    marginBottom: 6,
-    marginTop: 8,
+    marginBottom: 8,
+    marginTop: 16,
+  },
+  labelRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    marginTop: 16,
+    marginBottom: 8,
+  },
+  currencyRow: {
+    flexDirection: 'row',
+    backgroundColor: C.surface2,
+    borderRadius: 14,
+    padding: 4,
+    gap: 4,
+  },
+  currencyBtn: {
+    flex: 1,
+    paddingVertical: 10,
+    borderRadius: 10,
+    alignItems: 'center',
+  },
+  currencyBtnActive: {
+    backgroundColor: C.accent,
+  },
+  currencyText: {
+    color: C.text2,
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  currencyTextActive: {
+    color: '#fff',
   },
   input: {
     backgroundColor: C.surface2,
     borderRadius: 14,
-    paddingHorizontal: 14,
-    paddingVertical: 13,
-    fontSize: 17,
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+    fontSize: 26,
+    fontWeight: '700',
     color: '#fff',
     borderWidth: 1,
     borderColor: C.border,
+    letterSpacing: -0.5,
   },
-  submitBtn: {
+  inputHint: {
+    color: C.text3,
+    fontSize: 11,
+    marginTop: 4,
+  },
+  storeChip: {
+    backgroundColor: C.surface2,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: C.border,
+  },
+  storeChipActive: {
+    backgroundColor: C.accentMuted,
+    borderColor: C.accent,
+  },
+  storeChipText: {
+    color: C.text3,
+    fontSize: 14,
+    fontWeight: '500',
+  },
+  storeChipTextActive: {
+    color: C.accent,
+    fontWeight: '700',
+  },
+  btnRow: {
+    flexDirection: 'row',
+    gap: 10,
     marginTop: 24,
-    backgroundColor: C.accent,
-    borderRadius: 18,
-    paddingVertical: 16,
+  },
+  skipBtn: {
+    flex: 1,
+    paddingVertical: 15,
+    borderRadius: 16,
     alignItems: 'center',
-    shadowColor: C.accent,
+    backgroundColor: C.surface2,
+    borderWidth: 1,
+    borderColor: C.border,
+  },
+  skipBtnText: {
+    color: C.text2,
+    fontSize: 15,
+    fontWeight: '600',
+  },
+  saveBtn: {
+    flex: 2,
+    paddingVertical: 15,
+    borderRadius: 16,
+    alignItems: 'center',
+    backgroundColor: C.success,
+    shadowColor: C.success,
     shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.4,
     shadowRadius: 12,
     elevation: 6,
+  },
+  saveBtnText: {
+    color: '#fff',
+    fontSize: 16,
+    fontWeight: '700',
   },
 });

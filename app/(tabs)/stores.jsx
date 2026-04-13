@@ -1,14 +1,14 @@
 import React, { useState } from 'react';
 import { View, Text, ScrollView, TouchableOpacity, StyleSheet, RefreshControl } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Store, Edit2, Trash2 } from 'lucide-react-native';
+import { Store, Edit2, Trash2, Plus } from 'lucide-react-native';
 import { useStores } from '../../src/hooks/useStores';
 import { StoreModal } from '../../src/components/CatalogModals';
 import { C } from '../../src/constants/theme';
 
 export default function StoresScreen() {
   const { stores, addStore, editStore, removeStore, refresh, refreshing } = useStores();
-  
+
   const [modalVisible, setModalVisible] = useState(false);
   const [editingData, setEditingData] = useState(null);
 
@@ -23,20 +23,18 @@ export default function StoresScreen() {
   };
 
   return (
-    <SafeAreaView className="flex-1 bg-dark-bg" edges={['top']}>
+    <SafeAreaView style={styles.container} edges={['top']}>
       <ScrollView
-        contentContainerStyle={{ paddingTop: 16, paddingBottom: 120 }}
+        contentContainerStyle={{ paddingBottom: 120 }}
         showsVerticalScrollIndicator={false}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={C.accent} />}
       >
-        <View className="px-4 mb-5">
-          <Text className="text-label-tertiary text-sm mb-0.5">Administrar</Text>
-          <Text className="text-white font-bold mb-4" style={{ fontSize: 34, letterSpacing: 0.3 }}>
-            Tiendas
-          </Text>
+        <View style={styles.screenHeader}>
+          <Text style={styles.screenSub}>Administrar</Text>
+          <Text style={styles.screenTitle}>Tiendas</Text>
         </View>
 
-        <View className="px-4">
+        <View style={{ paddingHorizontal: 16 }}>
           {stores.length === 0 ? (
             <Text style={styles.emptyText}>No hay tiendas registradas.</Text>
           ) : (
@@ -52,7 +50,10 @@ export default function StoresScreen() {
                   <TouchableOpacity style={styles.actionBtn} onPress={() => openEdit(store)}>
                     <Edit2 size={18} color={C.text3} />
                   </TouchableOpacity>
-                  <TouchableOpacity style={styles.actionBtn} onPress={() => removeStore(store.id)}>
+                  <TouchableOpacity
+                    style={styles.actionBtn}
+                    onPress={() => removeStore(store.id)}
+                  >
                     <Trash2 size={18} color={C.danger} />
                   </TouchableOpacity>
                 </View>
@@ -66,7 +67,7 @@ export default function StoresScreen() {
         style={styles.fab}
         onPress={() => { setEditingData(null); setModalVisible(true); }}
       >
-        <Store size={24} color="#fff" />
+        <Plus size={24} color="#fff" />
       </TouchableOpacity>
 
       <StoreModal
@@ -80,6 +81,29 @@ export default function StoresScreen() {
 }
 
 const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+    backgroundColor: C.bg,
+  },
+  screenHeader: {
+    paddingHorizontal: 16,
+    paddingTop: 16,
+    paddingBottom: 20,
+  },
+  screenSub: {
+    color: C.text3,
+    fontSize: 12,
+    fontWeight: '600',
+    textTransform: 'uppercase',
+    letterSpacing: 0.5,
+    marginBottom: 2,
+  },
+  screenTitle: {
+    color: '#fff',
+    fontSize: 34,
+    fontWeight: '800',
+    letterSpacing: -0.5,
+  },
   emptyText: {
     color: C.text3,
     textAlign: 'center',
@@ -129,10 +153,10 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
     borderRadius: 30,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.3,
-    shadowRadius: 8,
-    elevation: 8,
-  }
+    shadowColor: C.shadow,
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.5,
+    shadowRadius: 16,
+    elevation: 10,
+  },
 });

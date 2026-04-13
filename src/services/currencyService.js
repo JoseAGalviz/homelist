@@ -67,8 +67,9 @@ export function sumToUSD(purchases, rates) {
  * @param {number} [decimals=2]
  */
 export function formatCurrency(amount, currency = 'USD', decimals = 2) {
+  const safe = (typeof amount === 'number' && isFinite(amount)) ? amount : 0;
   const symbol = CURRENCY_SYMBOLS[currency] ?? '';
-  const formatted = amount.toFixed(decimals).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  const formatted = safe.toFixed(decimals).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
   return `${symbol}${formatted} ${currency}`;
 }
 
@@ -76,10 +77,11 @@ export function formatCurrency(amount, currency = 'USD', decimals = 2) {
  * Formatea solo el valor en USD de forma compacta para el dashboard.
  */
 export function formatUSD(amount) {
-  if (amount >= 1000) {
-    return `$${(amount / 1000).toFixed(1)}K`;
+  const safe = (typeof amount === 'number' && isFinite(amount)) ? amount : 0;
+  if (safe >= 1000) {
+    return `$${(safe / 1000).toFixed(1)}K`;
   }
-  return `$${amount.toFixed(2)}`;
+  return `$${safe.toFixed(2)}`;
 }
 
 export function getCurrencyLabel(currency) {

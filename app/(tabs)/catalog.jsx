@@ -1,7 +1,8 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { View, Text, ScrollView, TouchableOpacity, StyleSheet, RefreshControl } from 'react-native';
+import { View, Text, ScrollView, TouchableOpacity, StyleSheet, RefreshControl, Alert } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Plus, Tag, Box, Edit2, Trash2 } from 'lucide-react-native';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { useCategories } from '../../src/hooks/useCategories';
 import { useProducts } from '../../src/hooks/useProducts';
 import { useShoppingLists } from '../../src/hooks/useShoppingLists';
@@ -10,7 +11,6 @@ import CategorySection from '../../src/components/CategorySection';
 import { C } from '../../src/constants/theme';
 import { getLastPricesMap } from '../../src/db/database';
 import { formatCurrency } from '../../src/services/currencyService';
-import { useRouter } from 'expo-router';
 
 export default function CatalogScreen() {
   const router = useRouter();
@@ -38,6 +38,13 @@ export default function CatalogScreen() {
   useEffect(() => {
     loadLastPrices();
   }, [loadLastPrices]);
+
+  // Recargar precios cada vez que el usuario entra a esta pantalla
+  useFocusEffect(
+    useCallback(() => {
+      loadLastPrices();
+    }, [loadLastPrices])
+  );
 
   const onRefresh = async () => {
     setRefreshing(true);
@@ -69,39 +76,40 @@ export default function CatalogScreen() {
     await addItem(product.id, 1);
   };
 
-  const sections = productsByCategory();
+  const sections = productsByCategory;
 
   return (
-    <SafeAreaView className="flex-1 bg-dark-bg" edges={['top']}>
+    <SafeAreaView style={styles.container} edges={['top']}>
       <ScrollView
-        contentContainerStyle={{ paddingTop: 16, paddingBottom: 120 }}
+        contentContainerStyle={{ paddingBottom: 120 }}
         showsVerticalScrollIndicator={false}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={C.accent} />}
       >
-        <View className="px-4 mb-5">
-          <Text className="text-label-tertiary text-sm mb-0.5">Administrar</Text>
-          <Text className="text-white font-bold mb-4" style={{ fontSize: 34, letterSpacing: 0.3 }}>
-            Catálogo
-          </Text>
+        <View style={styles.screenHeader}>
+          <Text style={styles.screenSub}>Administrar</Text>
+          <Text style={styles.screenTitle}>Catálogo</Text>
 
-          {/* Segmented Control */}
           <View style={styles.segmentContainer}>
             <TouchableOpacity
               style={[styles.segmentBtn, activeTab === 'products' && styles.segmentActive]}
               onPress={() => setActiveTab('products')}
             >
-              <Text style={[styles.segmentText, activeTab === 'products' && { color: '#fff' }]}>Artículos</Text>
+              <Text style={[styles.segmentText, activeTab === 'products' && styles.segmentTextActive]}>
+                Artículos
+              </Text>
             </TouchableOpacity>
             <TouchableOpacity
               style={[styles.segmentBtn, activeTab === 'categories' && styles.segmentActive]}
               onPress={() => setActiveTab('categories')}
             >
-              <Text style={[styles.segmentText, activeTab === 'categories' && { color: '#fff' }]}>Categorías</Text>
+              <Text style={[styles.segmentText, activeTab === 'categories' && styles.segmentTextActive]}>
+                Categorías
+              </Text>
             </TouchableOpacity>
           </View>
         </View>
 
-        <View className="px-4">
+        <View style={{ paddingHorizontal: 16 }}>
           {activeTab === 'products' ? (
             sections.length === 0 ? (
               <Text style={styles.emptyText}>No hay artículos. Crea tu primera categoría y luego productos.</Text>
@@ -129,7 +137,17 @@ export default function CatalogScreen() {
                           <TouchableOpacity style={styles.actionBtn} onPress={() => openEditProd(prod)}>
                             <Edit2 size={18} color={C.text3} />
                           </TouchableOpacity>
-                          <TouchableOpacity style={styles.actionBtn} onPress={() => removeProduct(prod.id)}>
+                          <TouchableOpacity
+                            style={styles.actionBtn}
+                            onPress={() => Alert.alert(
+                              'Eliminar artículo',
+                              `¿Eliminar "${prod.name}" del catálogo?`,
+                              [
+                                { text: 'Cancelar', style: 'cancel' },
+                                { text: 'Eliminar', style: 'destructive', onPress: () => removeProduct(prod.id) },
+                              ]
+                            )}
+                          >
                             <Trash2 size={18} color={C.danger} />
                           </TouchableOpacity>
                         </View>
@@ -155,7 +173,17 @@ export default function CatalogScreen() {
                     <TouchableOpacity style={styles.actionBtn} onPress={() => openEditCat(cat)}>
                       <Edit2 size={18} color={C.text3} />
                     </TouchableOpacity>
-                    <TouchableOpacity style={styles.actionBtn} onPress={() => removeCategory(cat.id)}>
+                    <TouchableOpacity
+                      style={styles.actionBtn}
+                      onPress={() => Alert.alert(
+                        'Eliminar categoría',
+                        `¿Eliminar "${cat.name}"? Los artículos de esta categoría quedarán sin categoría.`,
+                        [
+                          { text: 'Cancelar', style: 'cancel' },
+                          { text: 'Eliminar', style: 'destructive', onPress: () => removeCategory(cat.id) },
+                        ]
+                      )}
+                    >
                       <Trash2 size={18} color={C.danger} />
                     </TouchableOpacity>
                   </View>
@@ -172,7 +200,7 @@ export default function CatalogScreen() {
           style={[styles.fab, styles.fabSecondary]}
           onPress={() => { setEditingData(null); setModalCatVisible(true); }}
         >
-          <Tag size={20} color="#fff" />
+          <Tag size={20} color={C.accent} />
         </TouchableOpacity>
 
         <TouchableOpacity
@@ -202,6 +230,30 @@ export default function CatalogScreen() {
 }
 
 const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+    backgroundColor: C.bg,
+  },
+  screenHeader: {
+    paddingHorizontal: 16,
+    paddingTop: 16,
+    paddingBottom: 20,
+  },
+  screenSub: {
+    color: C.text3,
+    fontSize: 12,
+    fontWeight: '600',
+    textTransform: 'uppercase',
+    letterSpacing: 0.5,
+    marginBottom: 2,
+  },
+  screenTitle: {
+    color: '#fff',
+    fontSize: 34,
+    fontWeight: '800',
+    letterSpacing: -0.5,
+    marginBottom: 16,
+  },
   segmentContainer: {
     flexDirection: 'row',
     backgroundColor: C.surface,
@@ -219,7 +271,11 @@ const styles = StyleSheet.create({
   },
   segmentText: {
     color: C.text3,
+    fontSize: 14,
     fontWeight: '600',
+  },
+  segmentTextActive: {
+    color: '#fff',
   },
   emptyText: {
     color: C.text3,
@@ -282,10 +338,10 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
     borderRadius: 30,
-    shadowColor: '#000',
+    shadowColor: C.shadow,
     shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.3,
-    shadowRadius: 8,
+    shadowOpacity: 0.4,
+    shadowRadius: 10,
     elevation: 8,
   },
   fabPrimary: {
@@ -299,5 +355,5 @@ const styles = StyleSheet.create({
     backgroundColor: C.accentMuted,
     borderWidth: 1,
     borderColor: C.accent,
-  }
+  },
 });

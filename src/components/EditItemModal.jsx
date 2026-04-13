@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   Modal, View, Text, TextInput, TouchableOpacity,
   KeyboardAvoidingView, Platform, StyleSheet, ScrollView,
@@ -42,6 +42,12 @@ export default function EditItemModal({ visible, item, lastPrice, stores = [], o
   const [currency, setCurrency] = useState('USD');
   const [storeId, setStoreId]   = useState(null);
   const [saving, setSaving]     = useState(false);
+  const mounted = useRef(true);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
 
   useEffect(() => {
     if (visible && item) {
@@ -62,22 +68,27 @@ export default function EditItemModal({ visible, item, lastPrice, stores = [], o
     }
   }, [visible, item, lastPrice]);
 
+  const parseDecimal = (str) => {
+    const val = parseFloat(String(str).replace(/\s/g, '').replace(',', '.'));
+    return isFinite(val) ? val : 0;
+  };
+
   const handleSave = useCallback(async () => {
-    const q = parseFloat(String(quantity).replace(',', '.'));
-    const p = parseFloat(String(price).replace(',', '.'));
-    if (!q || q <= 0) return;
-    setSaving(true);
+    const q = parseDecimal(quantity);
+    const p = parseDecimal(price);
+    if (q <= 0) return;
+    if (mounted.current) setSaving(true);
     try {
       await onSave(item.id, q, p > 0 ? p : 0, currency, storeId);
       onClose();
     } finally {
-      setSaving(false);
+      if (mounted.current) setSaving(false);
     }
   }, [quantity, price, currency, storeId, item, onSave, onClose]);
 
   if (!item) return null;
 
-  const quantityValid = parseFloat(String(quantity).replace(',', '.')) > 0;
+  const quantityValid = parseDecimal(quantity) > 0;
 
   return (
     <Modal visible={visible} animationType="slide" transparent presentationStyle="overFullScreen">

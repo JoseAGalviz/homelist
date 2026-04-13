@@ -11,6 +11,7 @@ export async function initDatabase() {
   db = await SQLite.openDatabaseAsync('homelist.db');
 
   await db.execAsync(`PRAGMA journal_mode = WAL;`);
+  await db.execAsync(`PRAGMA foreign_keys = ON;`);
 
   await db.execAsync(`
     CREATE TABLE IF NOT EXISTS categories (
@@ -63,6 +64,17 @@ export async function initDatabase() {
   } catch (e) {
     // La columna ya existe
   }
+
+  await db.execAsync(`
+    CREATE INDEX IF NOT EXISTS idx_shopping_lists_status
+      ON shopping_lists(status);
+    CREATE INDEX IF NOT EXISTS idx_shopping_lists_completed_at
+      ON shopping_lists(completed_at);
+    CREATE INDEX IF NOT EXISTS idx_shopping_list_items_list_id
+      ON shopping_list_items(list_id);
+    CREATE INDEX IF NOT EXISTS idx_shopping_list_items_product_id
+      ON shopping_list_items(product_id);
+  `);
 
   await _seedInitialData();
 
@@ -295,8 +307,35 @@ export async function toggleListItemChecked(id, checked) {
   );
 }
 
+export async function purchaseListItem(id, price, currency, store_id = null) {
+  await getDatabase().runAsync(
+    `UPDATE shopping_list_items
+     SET checked = 1, price = ?, currency = ?, store_id = ?
+     WHERE id = ?`,
+    [price, currency, store_id, id]
+  );
+}
+
 export async function removeListItem(id) {
   await getDatabase().runAsync("DELETE FROM shopping_list_items WHERE id = ?", [id]);
+}
+
+/**
+ * Asigna una tienda a múltiples ítems de lista en una sola transacción.
+ * @param {number[]} itemIds  - IDs de shopping_list_items
+ * @param {number}   storeId  - ID de la tienda
+ */
+export async function bulkUpdateStoreForItems(itemIds, storeId) {
+  if (!itemIds || itemIds.length === 0) return;
+  const db = getDatabase();
+  await db.withTransactionAsync(async () => {
+    for (const id of itemIds) {
+      await db.runAsync(
+        'UPDATE shopping_list_items SET store_id = ? WHERE id = ?',
+        [storeId, id]
+      );
+    }
+  });
 }
 
 // ─────────────────────────────────────────────

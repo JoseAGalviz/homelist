@@ -1,7 +1,7 @@
 import React, { memo } from 'react';
-import { View, Text } from 'react-native';
+import { View, Text, StyleSheet } from 'react-native';
 import { Sparkles, ShoppingBasket, Beef, Leaf, Box } from 'lucide-react-native';
-import { CatColor } from '../constants/theme';
+import { C, CatColor } from '../constants/theme';
 
 const ICON_MAP = {
   sparkles:          Sparkles,
@@ -16,28 +16,61 @@ function CategorySection({ title, icon, count, children }) {
   const color = CatColor[title] ?? CatColor.default;
 
   return (
-    <View style={{ marginBottom: 16 }}>
-      <View className="flex-row items-center gap-2 px-4 pt-5 pb-2 flex-1">
-        <View
-          className="w-6 h-6 rounded-lg justify-center items-center"
-          style={{ backgroundColor: `${color}25` }}
-        >
+    <View style={styles.container}>
+      <View style={styles.header}>
+        <View style={[styles.iconWrap, { backgroundColor: `${color}25` }]}>
           <Icon size={13} color={color} />
         </View>
-        <Text className="text-label-secondary text-xs font-semibold tracking-widest uppercase flex-1">
-          {title}
-        </Text>
+        <Text style={styles.title}>{title}</Text>
         {count != null && (
-          <View className="bg-dark-surface3 rounded-full px-2 py-0.5">
-            <Text className="text-label-tertiary text-[11px] font-semibold">{count}</Text>
+          <View style={styles.countBadge}>
+            <Text style={styles.countText}>{count}</Text>
           </View>
         )}
       </View>
-      <View>
-        {children}
-      </View>
+      <View>{children}</View>
     </View>
   );
 }
 
 export default memo(CategorySection);
+
+const styles = StyleSheet.create({
+  container: {
+    marginBottom: 16,
+  },
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 4,
+    paddingTop: 20,
+    paddingBottom: 8,
+  },
+  iconWrap: {
+    width: 24,
+    height: 24,
+    borderRadius: 6,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  title: {
+    flex: 1,
+    color: C.text2,
+    fontSize: 12,
+    fontWeight: '600',
+    letterSpacing: 1,
+    textTransform: 'uppercase',
+  },
+  countBadge: {
+    backgroundColor: C.surface3,
+    borderRadius: 20,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+  },
+  countText: {
+    color: C.text3,
+    fontSize: 11,
+    fontWeight: '600',
+  },
+});

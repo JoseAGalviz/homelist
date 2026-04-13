@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
 import {
   getActiveShoppingList,
   getShoppingListHistory,
@@ -7,7 +7,9 @@ import {
   addListItem,
   updateListItem,
   toggleListItemChecked,
-  removeListItem
+  purchaseListItem,
+  removeListItem,
+  bulkUpdateStoreForItems,
 } from '../db/database';
 
 export function useShoppingLists() {
@@ -37,8 +39,9 @@ export function useShoppingLists() {
     try {
       const h = await getShoppingListHistory();
       setHistory(h);
+      setError(null);
     } catch (e) {
-      console.error(e);
+      setError(e);
     }
   }, []);
 
@@ -51,7 +54,7 @@ export function useShoppingLists() {
     init();
   }, [loadActiveList, loadHistory]);
 
-  const itemsByCategory = useCallback(() => {
+  const itemsByCategory = useMemo(() => {
     const map = {};
     for (const item of items) {
       const key = item.category_name ?? 'Sin categoría';
@@ -77,8 +80,18 @@ export function useShoppingLists() {
     await loadActiveList();
   }, [loadActiveList]);
 
+  const checkItem = useCallback(async (id, price, currency, storeId = null) => {
+    await purchaseListItem(id, price, currency, storeId);
+    await loadActiveList();
+  }, [loadActiveList]);
+
   const removeItem = useCallback(async (id) => {
     await removeListItem(id);
+    await loadActiveList();
+  }, [loadActiveList]);
+
+  const assignStoreToItems = useCallback(async (itemIds, storeId) => {
+    await bulkUpdateStoreForItems(itemIds, storeId);
     await loadActiveList();
   }, [loadActiveList]);
 
@@ -115,7 +128,9 @@ export function useShoppingLists() {
     addItem,
     updateItemInfo,
     toggleChecked,
+    checkItem,
     removeItem,
+    assignStoreToItems,
     finishList
   };
 }
